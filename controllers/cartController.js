@@ -5,6 +5,7 @@ const { query, getClient } = require('../config/database');
  * POST /api/cart/items
  */
 const addToCart = async (req, res, next) => {
+  const {user_id, product_id, quantity} = req.body
   try {
     // TODO: Implement add to cart logic
     // 1. Get or create active cart for user
@@ -12,8 +13,40 @@ const addToCart = async (req, res, next) => {
     // 3. Update quantity or insert new item
     // 4. Store price_at_addition
     // 5. Return updated cart with all items
-    
-    res.status(501).json({ message: 'Not implemented yet' });
+
+    let cart
+
+    cart = await query(`SELECT * FROM carts WHERE user_id=${user_id}`)
+
+    if(!cart.rows.length) {
+      cart = await query(`INSERT INTO carts(user_id) values(${user_id})`)
+    }
+
+    const product = await query(`SELECT * FROM products WHERE id=${product_id}`)
+
+    if(!product.rows.length) {
+      return res.status(404).json({error:"Product not found."})
+    }
+
+    if(product.rows[0].stock_quantity <= 0) {
+      return res.status(400).json({error:"No stock available."})
+    }
+
+    const cart_id =cart.rows[0].id
+    const price_at_addition = product.rows[0].price
+
+    const existingItem = await query(`SELECT * FROM cart_items where cart_id=${cart_id} AND product_id=${product_id}`)
+
+    if(existingItem.rows.length > 0) {
+      await query(`UPDATE cart_items SET quantity = (${existingItem.rows[0].quantity} + 1) WHERE cart_id=${cart_id}`)
+    }else {
+      await query(`INSERT INTO cart_items(cart_id, product_id, quantity, price_at_addition) values(${cart_id}, ${product_id}, ${quantity}, ${price_at_addition})`)
+    }
+
+    const result = await query(`SELECT * FROM cart_items WHERE cart_id=${cart_id}`)
+
+    res.status(200).json({result:result.rows})
+    // res.status(501).json({ message: 'Not implemented yet' });
   } catch (error) {
     next(error);
   }
@@ -43,13 +76,32 @@ const calculateDiscount = async (req, res, next) => {
  * GET /api/cart/:userId/active
  */
 const getActiveCart = async (req, res, next) => {
+  const {userId} = req.params
+
+  if(!userId) {
+    return res.status(400).json({error:"User Id is required."})
+  }
   try {
     // TODO: Implement optimized cart retrieval
     // - Use JOIN to avoid N+1 query problem
     // - Return cart even if empty
     // - Single database call
+
+    const result = await query(
+      `select product_id, product_name as p.name, product_price as p.price, price_at_addition as ci.price_at_addition,
+      quantity as ci.quantity
+      stock_available as p.stock_quantity
+      item_count as (select count(*) from ci)
+      total as (select sum(ci.price_at_addition) from ci)
+      from carts c 
+      inner join cart_items ci on ci.cart_id = c.id
+      inner join products p on p.id = c.product_id
+      `
+    )
+
+    res.status(200).json({result:result.rows})
     
-    res.status(501).json({ message: 'Not implemented yet' });
+    // res.status(501).json({ message: 'Not implemented yet' });
   } catch (error) {
     next(error);
   }
